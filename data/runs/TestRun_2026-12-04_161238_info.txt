@@ -1,0 +1,30 @@
+NI1082 combined acquisition
+Started: 04-Dec-2026 16:12:38
+Accelerometer rate: 8000 S/s
+Thermocouple rate: 8 S/s
+Requested duration: 120 s
+Fan ID: fan01
+Failure mode: thermal
+Severity: 1 (mild)
+Notes: thermal_session=2026-12-04_151711; step=8; heater_in=32; heater=1200W Heat gun Low
+Tach: COM3
+Settings from daq_config.m
+
+Accelerometers sampled at 80000 S/s, low-pass filtered and reduced by 10: flat to 3200 Hz, about 80 dB down from 4000 Hz
+
+Accelerometers (single-position calibration of 2026-12-03; sensitivity is the datasheet value scaled to an assumed 4.86 V supply)
+Name, Device, Channel, Range_V, Sensitivity_V_per_g, ZeroG_V
+AccelA, PXI1Slot3, ai0, [-5 5], 0.0389, 2.51662
+AccelB, PXI1Slot3, ai1, [-5 5], 0.0389, 2.47781
+AccelC, PXI1Slot3, ai2, [-5 5], 0.0389, 2.51727
+
+Type T thermocouples (cold junction taken as 22 deg C)
+Ambient thermocouple: TC_C
+Name, Device, Channel, Range_V, Location
+TC_A, PXI1Slot2, ai1, [-0.1 0.1], not recorded yet
+TC_B, PXI1Slot2, ai2, [-0.1 0.1], motor housing
+TC_C, PXI1Slot2, ai3, [-0.1 0.1], ambient air
+
+Power meter: GPIB0::12::INSTR  Chroma ATE,66202,0,1.41
+Items: V, I, W, PF, FREQ
+Current correction: I, W, VA, VAR divided by 10

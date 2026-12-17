@@ -1,0 +1,127 @@
+# Settings for the fan health and remaining-useful-life (RUL) pipeline.
+# Paths are relative to this file. Features are cached per setting, so changing [windows],
+# [features] or [calibration] makes the next run recompute them.
+
+[paths]
+data_dir = "../data"                     # the DAQ data folder: run_log.csv, runs/, baselines/
+output_dir = "output"                    # features, models and reports (not uploaded to GitHub)
+failures_file = "../data/failures.csv"   # when each fan failed, for RUL labels (optional, see README.md)
+speed_sweep_log = "../data/speed_sweep_log.csv"   # recordSpeedSweep.m's sweep, for [speed]
+
+[runs]
+# Which rows of data/run_log.csv to use. Do not mix sensor setups: the accelerometer grounding
+# changed on 2026-11-17 (sensor supply - tied to earth at about 15:40), which changed their noise.
+start_after = "2026-11-17T15:50:00"
+exclude_failure_modes = ["baseline_fan_off", "discarded"]   # noise references, not fan behaviour;
+                                               # runs redone or known to be wrong (recordTrajectory.m)
+require_fan_on = true
+exclude_runs = []                              # run IDs to leave out, e.g. ["TestRun_2026-11-17_160342"]
+
+[windows]
+length_s = 5.0       # 0.2 Hz resolution, enough to keep shaft-speed lines apart from the 2 Hz-series lines
+step_s = 2.5         # windows overlap by half
+skip_start_s = 10.0  # meter settling and start-up transients
+skip_end_s = 0.5     # the last samples are held values from the anti-alias filter
+
+[features]
+sensors = ["AccelA", "AccelB", "AccelC"]
+highpass_hz = 500.0                  # "hf_" features: impulsive content (bearings), above the fan's orders
+bands_hz = [[5, 50], [50, 500], [500, 1000], [1000, 2000], [2000, 3200]]
+orders = [1, 2, 3]                   # multiples of shaft speed, measured at the tach's speed
+centroid_min_hz = 20.0
+# Known interference in the current setup, left out of the band energies and the centroid
+# (the order features are measured at exact frequencies and are not affected):
+exclude_lines_hz = [60.0, 180.0, 134.875, 210.875]   # mains pickup on AccelB/C; sensor-supply tones
+exclude_halfwidth_hz = 1.0
+# The 2 Hz pulse series on AccelB/C from the earth loop. Remove this line once the wiring is fixed.
+exclude_comb = { fundamental_hz = 2.0, up_to_hz = 40.0, halfwidth_hz = 0.3 }
+meter_items = ["V", "I", "W", "PF"]
+
+[calibration]
+# Each run is converted to g with the sensitivity in its own _info.txt. To rescale every run to
+# one value instead (e.g. after measuring the sensor supply), give V/g per sensor:
+# sensitivity_v_per_g = { AccelA = 0.0393, AccelB = 0.0393, AccelC = 0.0393 }
+
+[health]
+# Features compared with healthy runs at the same speed. * matches anything.
+features = ["*_order1_mg", "*_order2_mg", "*_band_*_rms_mg", "*_hf_kurtosis", "meter_W", "tc_rise_*"]
+speed_bin_rpm = 50      # one healthy reference per 50 RPM speed band
+# Smallest healthy variation to assume, so one very steady healthy run cannot make every small
+# difference look like a fault. With several healthy runs per speed the real variation takes over.
+min_rel_spread = 0.10                  # 10% (amplitudes, power, kurtosis)
+min_spread = { "tc_rise_*" = 0.5 }     # in the feature's own unit: 0.5 degC for temperature rises
+log_offset_mg = 0.5                    # amplitudes are compared as log(mg + 0.5), so changes well
+                                       # below the noise level (e.g. 0.2 -> 0.8 mg) count for little
+
+[rul]
+cap_hours = 0           # 0 = no cap; e.g. 200 treats everything more than 200 h before failure as 200 h
+# Optional: define failure from the data for fans that have no row in failures.csv, e.g. the
+# vertical shaft-speed vibration staying above 100 mg for 10 windows in a row:
+# failure_rule = { feature = "AccelB_order1_mg", threshold = 100.0, sustain_windows = 10 }
+
+[degradation]
+# RUL from the trend of one health indicator (HI) up to a failure threshold (fanrul/degradation.py).
+# Each degradation history is one fan_id: give every run-to-threshold test its own (fan01_T1,
+# fan01_T2, ...), start it with a healthy run, and keep the speed fixed. Each run is one reading.
+fans = ["*_T*"]                 # fan_ids used as histories; ordinary runs (fan01) are left out
+failure_modes = ["healthy", "imbalance"]   # runs with other modes are left out of the histories
+speed_rpm = 1500                # only runs within speed_tolerance_rpm of this; 0 = any speed. Avoid
+speed_tolerance_rpm = 50        # RPM multiples of 120 (shaft speed on the 2 Hz pulse series)
+indicator = "velocity"          # 1x vibration velocity of `sensor` in mm/s RMS; or any feature name
+sensor = "AccelB"               # B (vertical) responds most to imbalance
+threshold = 4.5                 # failure, in the HI's unit: ISO 10816-1 class I zone C/D boundary (mm/s)
+onset = 0.8                     # fit from the first reading at or above this (about 2x the healthy
+                                # 0.41 mm/s at 1500 RPM); 0 = from the first reading
+model = "exponential"           # or "linear" if the HI grows by equal amounts
+phi = 0.0                       # exponential only: HI level the growth starts from; "fit" estimates it
+time = "step"                   # "step": the runs in order, step_hours apart; "clock": recording times
+step_hours = 1.0                # what one step stands for; RUL is reported in these hours
+min_points = 3                  # readings needed from the onset to the threshold to use a history
+interval = 0.9                  # width of the RUL interval
+
+[speed]
+# Speed correction for predict_snapshot_rul.py (so checkFanRul.m) at speeds outside [degradation] speed_rpm +/-
+# speed_tolerance_rpm (fanrul/speed.py). A reading there is converted to its level at speed_rpm with
+# the rig's sensitivity S(rpm) from the sweep in [paths] speed_sweep_log (healthy and mass passes, one
+# setup). Read from that log at every check, never saved with a model: the sweep belongs to the fan's
+# setup (what it stands on), so after the fan is set up differently, record a new sweep.
+# predict_trajectory_rul.py and recordTrajectory.m's live RUL still use speed_rpm only (histories are recorded there).
+enabled = true
+min_ratio = 3.0           # leave out swept speeds where the mass read less than this x the healthy level
+                          # (without phase, the fan's own unbalance makes S uncertain there)
+edge_rpm = 25             # how far beyond the lowest and highest swept speed a reading is still accepted
+threshold_at = "reference" # where the failure threshold (a vibration limit) applies:
+                          # "reference" at speed_rpm (1500): the imbalance as if the fan ran at 1500,
+                          #             the failure the model was trained and tested on (chosen
+                          #             2026-12-03: the fan's speed is set by hand and changes)
+                          # "running"   at the speed the fan runs at (right only if it stays there)
+                          # "worst"     at the sweep's most sensitive speed (its resonance), even when
+                          #             the fan runs at 1500: the most conservative
+worst_line = true         # predict_snapshot_rul.py adds a "Worst speed" line: the RUL if the fan were run at the
+                          # sweep's most sensitive speed from now on (not with threshold_at = "worst")
+
+[report]
+# How predict_snapshot_rul.py and predict_trajectory_rul.py show the RUL (and so checkFanRul.m and recordTrajectory.m's live line).
+# Display only: the model and train_models.py's held-out test stay in test steps, and this section is read
+# from this file, not from the saved model, so changing it needs no retraining.
+# The test cannot measure real time (each step was a few minutes, with mass added by hand), so the
+# working days rest on one ASSUMPTION: how long a typical fan takes to wear from the onset to the
+# threshold. 1 test step = wear_life_working_days / the model's typical onset-to-threshold time
+# (4.74 steps for the 2026-11-19 model: 125 / 4.74 = 26.4 working days per step).
+wear_life_working_days = 125    # ASSUMED, chosen 2026-12-01 (about 6 months of working days);
+                                # 0 = report test steps instead
+conservative_quantile = 0.05    # the RUL reported: this quantile of the model's RUL estimates, so most
+                                # estimates are longer (0.5 = the median). On T1-T3, each held out, the
+                                # 0.05 quantile was never longer than the true RUL (median: 25 % of the
+                                # time with the history model, 50 % with predict_snapshot_rul.py's one reading), at the
+                                # cost of being about 0.9 steps early on average. Rounded down to whole days
+
+[model]
+# Never used as model inputs:
+#   *_mean_g  DC level: gravity plus wiring offsets, not fan behaviour
+#   meter_V   the building's mains voltage: it drifts through the day, so a model learns which runs
+#             were recorded when (put it back when recording "electrical" supply faults)
+exclude_features = ["*_mean_g", "meter_V"]
+n_estimators = 300
+min_samples_leaf = 2
+random_state = 0
